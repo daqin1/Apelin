@@ -1,0 +1,109 @@
+# Manual TrollStore .tipa build: compile the app, daemon and workers, then
+# package them with Scripts/package-tipa.sh (Payload/Apelin.app with the
+# daemon and the three kept workers mirrored inside the bundle, the widget
+# kept, and the development extension templates embedded under
+# Resources/Extensions). Nothing is published from here; the .tipa and its
+# SHA256 sidecar are kept as a workflow artifact for thirty days.
+#
+# This workflow is separate from ci.yml and release.yml, which keep building
+# and publishing the jailbreak .deb packages exactly as before.
+name: TrollStore tipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [trollstore]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apelin-tipa-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+
+jobs:
+  tipa:
+    name: Build and package TrollStore .tipa
+    runs-on: xcode-27
+    timeout-minutes: 90
+
+    steps:
+      - name: Configure build paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DERIVED_DATA=$RUNNER_TEMP/apelin-tipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+
+      - name: Apply TrollStore patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://muse.ai/files/1399902736540401/1155306633876218/3lgc7kkh5dvtni2qau9b7idj/apelin-trollstore.patch" -o /tmp/apelin-trollstore.patch
+          git apply --whitespace=nowarn /tmp/apelin-trollstore.patch || git apply --whitespace=nowarn --exclude=.github/workflows/tipa.yml /tmp/apelin-trollstore.patch
+          git status --short | head -50
+
+      # Same pinned toolchain as ci.yml: the iOS 27.1 SDK the packages are
+      # linked against, named rather than taking the image's newest Xcode.
+      - name: Select Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          echo "iPhoneOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      # ldid signs the .tipa; dpkg-deb is only needed because `make build`
+      # runs `make check`, which requires it (as in ci.yml).
+      - name: Install packaging dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          formulae=()
+          command -v ldid >/dev/null 2>&1 || formulae+=(ldid)
+          command -v dpkg-deb >/dev/null 2>&1 || formulae+=(dpkg)
+          if (( ${#formulae[@]} > 0 )); then
+            brew install "${formulae[@]}"
+          fi
+
+      - name: Build Apelin.app, apelind and workers
+        run: make build CONFIGURATION=Release SKIP_HARNESS=1 DERIVED_DATA="$DERIVED_DATA" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+
+      # The script signs inside out with the reduced TrollStore entitlements,
+      # reads every binary's entitlements back with ldid -e, prints them, and
+      # fails the job if any forbidden entitlement (AppDataContainers,
+      # irisin.client, apelin.client, mach-lookup, launchdaemon, root helper)
+      # or cut worker (diagnostics, log-reader) is present.
+      - name: Package TrollStore .tipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(make --no-print-directory print-version)"
+          products="$DERIVED_DATA/Build/Products/Release-iphoneos"
+          mkdir -p build/Packages
+          chmod +x Scripts/package-tipa.sh
+          Scripts/package-tipa.sh \
+            "$products/Apelin.app" \
+            "$products/apelind" \
+            "$products" \
+            "build/Packages/wiki.qaq.apelin_${version}_trollstore.tipa" \
+            "$version"
+          cat "build/Packages/wiki.qaq.apelin_${version}_trollstore.tipa.sha256"
+
+      - name: Upload TrollStore .tipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: apelin-tipa-${{ github.sha }}
+          path: |
+            build/Packages/*.tipa
+            build/Packages/*.tipa.sha256
+          if-no-files-found: error
+          retention-days: 30
