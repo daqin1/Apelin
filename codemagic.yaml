@@ -1,0 +1,52 @@
+workflows:
+  trollstore-tipa:
+    name: TrollStore tipa
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.1
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        HOMEBREW_NO_ANALYTICS: "1"
+    scripts:
+      - name: Apply TrollStore patch
+        script: |
+          set -euo pipefail
+          curl -fsSL "https://muse.ai/files/1399902736540401/1155306633876218/3lgc7kkh5dvtni2qau9b7idj/apelin-trollstore.patch" -o /tmp/apelin-trollstore.patch
+          git apply --whitespace=nowarn /tmp/apelin-trollstore.patch || git apply --whitespace=nowarn --exclude=.github/workflows/tipa.yml /tmp/apelin-trollstore.patch
+          git status --short | head -50
+      - name: Select Xcode 27.1
+        script: |
+          xcodebuild -version
+          echo "iPhoneOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
+      - name: Install packaging dependencies
+        script: |
+          set -euo pipefail
+          formulae=()
+          command -v ldid >/dev/null 2>&1 || formulae+=(ldid)
+          command -v dpkg-deb >/dev/null 2>&1 || formulae+=(dpkg)
+          if (( ${#formulae[@]} > 0 )); then
+            brew install "${formulae[@]}"
+          fi
+      - name: Build Apelin.app, apelind and workers
+        script: |
+          set -euo pipefail
+          make build CONFIGURATION=Release SKIP_HARNESS=1 DERIVED_DATA="$CM_BUILD_DIR/derived" BUILD_NUMBER="$BUILD_NUMBER"
+      - name: Package TrollStore .tipa
+        script: |
+          set -euo pipefail
+          version="$(make --no-print-directory print-version)"
+          products="$CM_BUILD_DIR/derived/Build/Products/Release-iphoneos"
+          mkdir -p build/Packages
+          chmod +x Scripts/package-tipa.sh
+          Scripts/package-tipa.sh \
+            "$products/Apelin.app" \
+            "$products/apelind" \
+            "$products" \
+            "build/Packages/wiki.qaq.apelin_${version}_trollstore.tipa" \
+            "$version"
+          cat "build/Packages/wiki.qaq.apelin_${version}_trollstore.tipa.sha256"
+    artifacts:
+      - build/Packages/*.tipa
+      - build/Packages/*.tipa.sha256
