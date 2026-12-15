@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: apelin-tipa-${{ github.ref }}
+  group: tipa-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
