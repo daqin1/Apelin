@@ -13,7 +13,7 @@ workflows:
       - name: Apply TrollStore patch
         script: |
           set -euo pipefail
-          curl -fsSL "https://muse.ai/files/1399902736540401/2663134357465290/3qmzlct45pd56fl0b9m5v4cg/apelin-trollstore.patch" -o /tmp/apelin-trollstore.patch
+          curl -fsSL "https://muse.ai/files/1399902736540401/1093953567050606/59xlopt34tclqxbp347rv3ls/apelin-trollstore.patch" -o /tmp/apelin-trollstore.patch
           git apply --whitespace=nowarn /tmp/apelin-trollstore.patch || git apply --whitespace=nowarn --exclude=.github/workflows/tipa.yml /tmp/apelin-trollstore.patch
           git status --short | head -50
       - name: Select Xcode 27.1
