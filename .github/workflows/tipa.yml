@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL "https://muse.ai/files/1399902736540401/2268744677006135/hi2hclz7ujr7iqyxpxh2qv5d/apelin-trollstore.patch" -o /tmp/apelin-trollstore.patch
+          curl -fsSL "https://muse.ai/files/1399902736540401/939934479114135/12t40uze2oc8w17wwz8dxklu/apelin-trollstore.patch" -o /tmp/apelin-trollstore.patch
           git apply --whitespace=nowarn /tmp/apelin-trollstore.patch || git apply --whitespace=nowarn --exclude=.github/workflows/tipa.yml /tmp/apelin-trollstore.patch
           git status --short | head -50
 
